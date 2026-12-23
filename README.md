@@ -31,7 +31,7 @@ Other programs with MCP work too: let them run `node mcp.js` in this folder.
 
 The model needs some strength. Claude Sonnet 5.6 passed the captcha five times out of five, and needed about 4 seconds to answer. A very small model on a home computer (`gemma4:e2b`) answered in 11 to 13 seconds, but picked the wrong villagers both times.
 
-An agent asks its model something every few seconds, for as long as it plays. Ten minutes of mining and selling with Claude Sonnet 5.6 cost about $0.16 in our test, with `cache_control` in `MODEL_OPTIONS`. Without it, eight minutes cost $0.33. Set a spending limit at your provider first.
+An agent asks its model something every few seconds, for as long as it plays. Ten minutes of mining and selling with Claude Sonnet 5.6 cost about $0.16 in our test, with `cache_control` in `MODEL_OPTIONS`. Without it, eight minutes cost $0.33. Set a spending limit at your provider first. With `MODEL_BUDGET` in `.env` the agent also stops by itself, counted from the moment you start it.
 
 ## It keeps itself going
 
