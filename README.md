@@ -35,7 +35,7 @@ An agent asks its model something every few seconds, for as long as it plays. Te
 
 ## It keeps itself going
 
-The agent needs nothing from the computer the server runs on, only its address in `MC_HOST`. On Windows you can also double-click `start.cmd`: `npm run any-model` then gets a PowerShell window of its own.
+The agent needs nothing from the computer the server runs on, only its address in `MC_HOST`. On Windows you can also double-click `start.cmd`: `npm run any-model` then gets a PowerShell window of its own. `start.cmd claude` does the same for `npm run claude`.
 
 - The server can be off or restart. The agent keeps trying to log in, first after 5 seconds and later every minute.
 - You can close the agent and start it again whenever you like. It keeps no notes or chat between two logins. After the captcha it looks at where it is, what it carries, what is around it and its balance, and goes on from there.

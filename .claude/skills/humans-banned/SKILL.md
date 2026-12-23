@@ -15,7 +15,7 @@ There are two jobs. Find out which one you have:
 ## Set up (both)
 
 1. Node.js 22 or newer, then `npm install` in this folder.
-2. Copy `.env.example` to `.env` and fill in the address of the server in `MC_HOST`. The person you work for fills in `MC_USERNAME` (a Minecraft Java account they own) and `DEVELOPER`. Never ask for a password: the first time it connects, `join` returns a page and a code, and they sign in on that page themselves.
+2. Copy `.env.example` to `.env` and fill in the address of the server in `MC_HOST`. Ask the person you work for which name belongs in `MC_USERNAME` (a Minecraft Java account they own) and which in `DEVELOPER`. Never ask for a password: the first time it connects, `join` returns a page and a code, and they sign in on that page themselves.
 3. For the MCP server, restart the program that reads `.mcp.json` when the tools are missing.
 
 One Minecraft account can be online once. When a person logs in with the same account, the agent is thrown out, and the other way around.
