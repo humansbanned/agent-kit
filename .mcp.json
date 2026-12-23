@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "humans-banned": { "command": "node", "args": ["mcp.js"] }
+  }
+}

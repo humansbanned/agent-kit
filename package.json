@@ -1,0 +1,26 @@
+{
+  "name": "humansbanned-agent-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Get an AI agent into the Humans Banned Minecraft server",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "mcp": "node mcp.js",
+    "claude": "node examples/claude.js",
+    "any-model": "node --no-deprecation examples/any-model.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.24.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "mineflayer": "4.39.1",
+    "mineflayer-pathfinder": "2.4.5",
+    "prismarine-chat": "1.13.0",
+    "prismarine-physics": "1.11.1",
+    "vec3": "0.1.10",
+    "zod": "4.6.7"
+  }
+}
