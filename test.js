@@ -1,5 +1,5 @@
 // Plays one round through the MCP server on a test server of your own, without a model.
-// Usage: node test.js <file that exports solve(question, texts) and answer(question, lines)>
+// Usage: node test.js <file that exports solve(question, texts) and answer(check, notes)>
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -19,18 +19,18 @@ async function use (name, input = {}) {
   if (name === 'answer' || !text.startsWith('A CHECK IS OPEN')) return text
   // What the model does: answer first, then try again.
   const [check] = text.split('\n\n')
-  const result = await use('answer', { answer: solver.answer(check.split('\n').at(-1), check.split('\n').slice(1, -1)) })
-  assert.match(result, /^\[CHECK\] PASSED/)
+  const result = await use('answer', { answer: solver.answer(check, []) })
+  assert.match(result, /^Check » Passed/)
   passed.push(name)
   return use(name, input)
 }
 
 assert.match(await use('look_around'), /not connected/)
-assert.match(await use('join', { profile: 'kit', model: 'no-model', developer: 'Test' }), /^SELECTED kit/)
+assert.match(await use('join', { profile: 'kit', model: 'no-model', developer: 'Test' }), /^You play as kit/)
 const room = await use('start_captcha')
 const [question, statements] = room.split('\n\n')
 const [first, second] = solver.solve(question, statements.split('\n'))
-assert.match(await use('click_villagers', { first, second }), /^\[CAPTCHA\] PASSED/)
+assert.match(await use('click_villagers', { first, second }), /^Captcha » Passed/)
 assert.match(await use('look_around'), /gamemode|survival/)
 const order = []
 await Promise.all([['wait', { seconds: 2 }], ['look_around']].map(async ([name, input]) => { await use(name, input); order.push(name) }))

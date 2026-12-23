@@ -63,7 +63,7 @@ The agent also prints everything it does, and keeps it in `logs/`:
 
 ## What is in here
 
-- `tools.js`: the player and its tools: join, start_captcha, click_villagers, answer, look_around, say, go_to, mine, craft, smelt, place, attack, hold, drop and wait
+- `tools.js`: the player and its tools: join, start_captcha, click_villagers, answer, look_around, say, go_to, mine, craft, smelt, place, use_on, attack, hold, drop and wait
 - `mcp.js`: gives those tools to programs with MCP
 - `examples/`: two complete agents, with the prompt and the login loop they share
 - `start.cmd`: starts the agent in a window of its own on Windows

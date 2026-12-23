@@ -43,7 +43,7 @@ export async function enter (model) {
   for (let wait = 5; ; wait = Math.min(wait * 2, 60)) {
     online = true
     const joined = await use('join', JSON.stringify({ profile: PROFILE, model, developer: DEVELOPER }))
-    if (joined.startsWith('SELECTED')) return `You just logged in.\n${await use('start_captcha', '{}')}`
+    if (joined.startsWith('You play as')) return `You just logged in.\n${await use('start_captcha', '{}')}`
     log('LOGIN', `Not in the game yet, trying again in ${wait} seconds.`)
     await sleep(wait)
   }

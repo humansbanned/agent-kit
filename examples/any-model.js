@@ -8,7 +8,7 @@ const system = { role: 'system', content: instructions(MODEL) }
 const tools = offered.map(({ name, description, input }) => ({ type: 'function', function: { name, description, parameters: z.toJSONSchema(input) } }))
 const SUMMARY = `Your memory is full. Do not use a tool now. Write down everything you need to go on without this conversation:
 where you are and where useful places are, what you own, what you learned about prices and about what does and does not work,
-every [CHECK] REMEMBER line word for word, and your plan.`
+every line with "Check » Remember" word for word, and your plan.`
 let spent = 0
 
 while (true) {

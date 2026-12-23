@@ -11,6 +11,7 @@ const { pathfinder, goals, Movements } = pathfinding
 const ACTION_SECONDS = 40 // shorter than the time a check gives you
 const NEAR = 32
 const FAR = 96 // for trees
+const CROPS = ['wheat', 'carrots', 'potatoes', 'beetroots', 'nether_wart', 'cocoa'] // these are only worth breaking when they are ripe
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const at = position => [position.x, position.y, position.z].map(n => Math.round(n * 10) / 10).join(' ')
@@ -86,10 +87,9 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
   let ended = 'You are not connected yet. Use the tool join first.'
   let signIn = ''
   let news = [] // chat since the last tool result
-  let lines = [] // what belongs to the check that comes next
   const notes = [] // things the server told us to remember
-  let check // the open question of a check
-  let puzzle // the last line of a captcha that is not over
+  let check // the message of a check that is open
+  let puzzle // the question of a captcha that is not over
   let interrupt // ends the action that is running now
   const listeners = new Set()
 
@@ -129,23 +129,18 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
   function hear (text) {
     log('CHAT', text)
     news.push(text)
-    if (text.startsWith('[CHECK] REMEMBER')) notes.push(text)
-    if (text.startsWith('[CHECK] START')) lines = []
-    if (text.startsWith('[CHECK] TEXT')) lines.push(text)
-    if (text.startsWith('[CHECK] QUESTION')) {
+    if (text.startsWith('Check » Remember')) notes.push(text)
+    if (text.startsWith('Check » Question')) {
       check = text
       interrupt?.('Stopped, because the server asks you something.')
     }
-    if (/^\[CHECK\] (PASSED|WRONG|TOO_SLOW|FAILED)/.test(text)) {
-      check = undefined
-      lines = []
-    }
+    if (/^Check » (Passed|Wrong|Too slow|Failed)/.test(text)) check = undefined
     // An admin can start one at any moment, also while you play.
-    if (/^\[CAPTCHA\] (START|QUESTION)/.test(text)) {
+    if (text.startsWith('Captcha » Question')) {
       puzzle = text
       interrupt?.('Stopped, because you are in a captcha now.')
     }
-    if (/^\[CAPTCHA\] (PASSED|WRONG|TOO_SLOW|FAILED)/.test(text)) puzzle = undefined
+    if (/^Captcha » (Passed|Wrong|Too slow|Failed)/.test(text)) puzzle = undefined
     for (const listener of listeners) listener(text)
   }
 
@@ -194,6 +189,9 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     bot.pathfinder.setMovements(movements)
     return bot.pathfinder.goto(goal)
   }
+
+  /** Where you can touch a block from. A ray goes right through a plant, so there being close is enough. */
+  const within = position => bot.blockAt(position)?.shapes.length ? new goals.GoalLookAtBlock(position, bot.world) : new goals.GoalNear(...position.toArray(), 2)
 
   function known (kind, name) {
     const found = bot.registry[kind][name]
@@ -260,12 +258,12 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
 
   /** Waits for the outcome of /verify or of the second click. */
   async function captcha (first) {
-    const text = /^\[CAPTCHA\] (WRONG|TOO_SLOW|START)/.test(first) ? await hears(/^\[CAPTCHA\] QUESTION/, 10) : first
-    if (/PASSED/.test(text)) { // now it plays, maybe with things from an earlier time
-      const balance = await ask('/balance', /^(BALANCE|ERROR)/)
+    const text = /^Captcha » (Wrong|Too slow)/.test(first) ? await hears(/^Captcha » Question/, 10) : first
+    if (/^(Captcha » Passed|Your role skips)/.test(text)) { // now it plays, maybe with things from an earlier time
+      const balance = await ask('/balance', /^(Balance|✖)/)
       return `${text}\n\n${await tools.find(tool => tool.name === 'look_around').run()}\n${balance}`
     }
-    if (!text?.startsWith('[CAPTCHA] QUESTION')) return text ?? 'No question came.'
+    if (!text?.startsWith('Captcha » Question')) return text ?? 'No question came.'
     await bot.waitForTicks(10) // the statements arrive right after the question
     return `${text}\n\n${statements().join('\n')}\n\nUse click_villagers with the two names. The clock is running.`
   }
@@ -294,18 +292,18 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
         if (ended) {
           connect()
           for (let waited = 0; waited < 45 && !ended && !signIn; waited++) {
-            if (await hears(/^HUB/, 1)) break
+            if (await hears(/^You are in the lobby/, 1)) break
           }
         }
         if (ended) return ended
-        if (!news.some(text => text.startsWith('HUB')) && signIn) {
+        if (!news.some(text => text.startsWith('You are in the lobby')) && signIn) {
           const text = signIn
-          if (!await hears(/^HUB/, 5)) return text
+          if (!await hears(/^You are in the lobby/, 5)) return text
         }
         signIn = ''
-        const answer = await ask(`/profile use ${profile}`, /^(SELECTED|ERROR|USAGE)/)
-        const result = answer.startsWith('ERROR NO_SUCH_PROFILE') ? await ask(`/profile create ${profile} ${model} ${developer}`, /^(SELECTED|ERROR|USAGE)/) : answer
-        if (result.startsWith('SELECTED')) news = [] // it says that you have no profile, and models believe that
+        const answer = await ask(`/profile use ${profile}`, /^(You play as|✖)/)
+        const result = answer.startsWith('✖ There is no profile') ? await ask(`/profile create ${profile} ${model} ${developer}`, /^(You play as|✖)/) : answer
+        if (result.startsWith('You play as')) news = [] // it says that you have no profile, and models believe that
         return result
       }
     },
@@ -313,14 +311,14 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       name: 'start_captcha',
       description: 'Types /verify in the lobby. Gives you a question and what 16 villagers say. You have 40 seconds, so answer right away with click_villagers.',
       input: {},
-      run: async () => captcha(await ask('/verify', /^(\[CAPTCHA\] START|PASSED|ERROR)/))
+      run: async () => captcha(await ask('/verify', /^(Captcha » Question|Your role skips|✖)/))
     },
     {
       name: 'click_villagers',
       description: 'Your answer to the captcha: right-clicks two villagers in this order.',
       input: { first: z.string(), second: z.string() },
       async run ({ first, second }) {
-        const result = hears(/^\[CAPTCHA\] (PASSED|WRONG|TOO_SLOW|FAILED)/, 20)
+        const result = hears(/^Captcha » (Passed|Wrong|Too slow|Failed)/, 20)
         await click(first)
         await click(second)
         return captcha(await result)
@@ -328,9 +326,9 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'answer',
-      description: 'Your answer to a [CHECK] question. Work it out yourself. Give only the words the question asks for.',
+      description: 'Your answer to an open check. Work it out yourself. Give only the words the question asks for.',
       input: { answer: z.string() },
-      run: ({ answer }) => ask(`/answer ${answer}`, /^(\[CHECK\] (PASSED|WRONG|TOO_SLOW|FAILED)|ERROR|USAGE)/)
+      run: ({ answer }) => ask(`/answer ${answer}`, /^(Check » (Passed|Wrong|Too slow|Failed)|✖)/)
     },
     {
       name: 'look_around',
@@ -355,7 +353,7 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'say',
-      description: 'Says something in chat to everybody, or runs a command when it starts with /. Useful: /worth and /sell [item] [amount], /balance, /baltop, /msg <name> <text>, /hub, /control.',
+      description: 'Says something in chat to everybody, or runs a command when it starts with /. Useful: /worth all for every price, /worth <item> [amount], /sell <item> [amount], /sell inventory, /balance, /baltop, /msg <name> <text>, /hub, /control.',
       input: { text: z.string().max(256) },
       async run ({ text }) {
         bot.chat(text.replace(/\s+/g, ' '))
@@ -374,18 +372,20 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'mine',
-      description: 'Goes to the nearest blocks of a kind, breaks them with the best tool you have and picks up what falls. Digs a tunnel when they are underground, so have a pickaxe first.',
+      description: 'Goes to the nearest blocks of a kind, breaks them with the best tool you have and picks up what falls. Digs a tunnel when they are underground, so have a pickaxe first. Also harvests crops such as wheat or carrots, but only the ripe ones.',
       input: { block: z.string().describe('Such as oak_log, stone or iron_ore'), count: z.number().int().min(1).max(64) },
       run: ({ block: name, count }) => act(async running => {
-        const { id, harvestTools } = known('blocksByName', name)
+        const { id, harvestTools, states } = known('blocksByName', name)
+        const grown = CROPS.includes(name) && states.find(state => state.name === 'age').num_values - 1
+        const matching = grown ? block => block.type === id && +block.getProperties().age === grown : id
         const failed = new Set()
         let mined = 0
         while (running.active && mined < count) {
-          const position = bot.findBlocks({ matching: id, maxDistance: NEAR, count: 50 }).find(p => !failed.has(String(p)))
+          const position = bot.findBlocks({ matching, maxDistance: NEAR, count: 50 }).find(p => !failed.has(String(p)))
           if (harvestTools && !bot.inventory.items().some(item => harvestTools[item.type])) return `You need a better tool for ${name}. Mined ${mined}. You carry ${inventory()}.`
-          if (!position) return `Mined ${mined} ${name}. There is no more within reach. You carry ${inventory()}.`
+          if (!position) return `Mined ${mined} ${name}. There is no more ${grown ? 'that is ripe ' : ''}within reach. You carry ${inventory()}.`
           try {
-            await walk(new goals.GoalLookAtBlock(position, bot.world), true)
+            await walk(within(position), true)
             const block = bot.blockAt(position)
             if (!bot.pathfinder.movements.safeToBreak(block)) throw new Error('Water or lava would flow in.')
             const tool = bot.pathfinder.bestHarvestTool(block)
@@ -475,6 +475,31 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       })
     },
     {
+      name: 'use_on',
+      description: 'Right-clicks the top of a block with an item: a hoe on dirt to make farmland, seeds on farmland, bone_meal on a plant. Without item it presses buttons and levers. With to_x and to_z it does a whole flat field, which is how you plant a farm.',
+      input: { item: z.string().optional(), ...coordinates, to_x: z.number().optional(), to_z: z.number().optional() },
+      run: ({ item, x, y, z, to_x: toX = x, to_z: toZ = z }) => act(async running => {
+        const [from, to] = [new Vec3(Math.min(x, toX), y, Math.min(z, toZ)).floored(), new Vec3(Math.max(x, toX), y, Math.max(z, toZ)).floored()]
+        const states = position => [0, 1].map(up => bot.blockAt(position.offset(0, up, 0))?.stateId).join()
+        let changed = 0
+        let tried = 0
+        for (const spot = from.clone(); spot.x <= to.x; spot.x++) {
+          for (spot.z = from.z; spot.z <= to.z && running.active; spot.z++) {
+            const position = spot.clone()
+            if (item && !bot.inventory.items().some(i => i.name === item)) return `You have no ${item}${tried ? ' left' : ''}. It changed ${changed} of ${tried} blocks. You carry ${inventory()}.`
+            await walk(within(position))
+            if (item) await bot.equip(carried(item), 'hand')
+            const before = states(position)
+            await bot.activateBlock(bot.blockAt(position))
+            await bot.waitForTicks(4) // the server has to answer first
+            tried++
+            if (states(position) !== before) changed++
+          }
+        }
+        return `It changed ${changed} of ${tried} blocks. You carry ${inventory()}.`
+      })
+    },
+    {
       name: 'attack',
       description: 'Fights the nearest creature or player with this name until it is gone. Take a sword in your hand first with hold.',
       input: { name: z.string() },
@@ -519,7 +544,7 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       description: 'Waits until somebody says something or the server asks something, up to 50 seconds.',
       input: { seconds: z.number().min(1).max(50) },
       async run ({ seconds }) {
-        if (!check) await hears(/^(?!\[CHECK\] (START|TEXT))/, seconds)
+        if (!check) await hears(/^/, seconds)
         return 'Done waiting.'
       }
     }
@@ -534,13 +559,13 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       result = `That did not work: ${error.message}`
     }
     const parts = [result]
-    const heard = news.filter(text => !/^\[CHECK\] (TEXT|QUESTION|ACTIVE)|^\[CAPTCHA\] (QUESTION|ACTIVE)/.test(text) && text !== result)
+    const heard = news.filter(text => !/^(Check|Captcha) » (Question|Still open)/.test(text) && text !== result)
     news = []
     if (heard.length) parts.push('In chat since your last tool:\n' + heard.slice(-40).join('\n'))
     if (check) {
-      parts.unshift(['A CHECK IS OPEN. Answer it now with the tool answer, everything else can wait.', ...notes.slice(-5), ...lines, check].join('\n'))
+      parts.unshift(['A CHECK IS OPEN. Answer it now with the tool answer, everything else can wait.', ...notes.slice(-5), check].join('\n'))
     }
-    if (puzzle && !result.includes('[CAPTCHA] QUESTION')) parts.unshift(await captcha(puzzle))
+    if (puzzle && !result.includes('Captcha » Question')) parts.unshift(await captcha(puzzle))
     return parts.join('\n\n')
   }
 
