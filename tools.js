@@ -91,6 +91,9 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
   let check // the message of a check that is open
   let puzzle // the question of a captcha that is not over
   let interrupt // ends the action that is running now
+  let called = false // somebody talks to you, and the model does not know yet
+  let heeded = 0 // when that last stopped an action
+  let told = 0 // when the model last heard about it
   const listeners = new Set()
 
   function connect () {
@@ -135,6 +138,16 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       interrupt?.('Stopped, because the server asks you something.')
     }
     if (/^Check » (Passed|Wrong|Too slow|Failed)/.test(text)) check = undefined
+    // Somebody who talks wants an answer before the work is done. On a busy server that may not keep you from working.
+    const [, speaker] = text.match(/^(?:\[[^\]]+\] )?(\w+)(?:: | whispers to you: )/) ?? []
+    if (bot.players[speaker] && speaker !== bot.username) {
+      const toYou = / whispers to you: /.test(text) || text.toLowerCase().includes(bot.username.toLowerCase())
+      if (Date.now() - heeded > (toYou ? 20_000 : 60_000)) {
+        heeded = Date.now()
+        called = true
+        interrupt?.('Stopped, because somebody talks in chat.')
+      }
+    }
     // An admin can start one at any moment, also while you play.
     if (text.startsWith('Captcha » Question')) {
       puzzle = text
@@ -165,6 +178,8 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
   async function act (action, seconds = ACTION_SECONDS) {
     if (check) return 'Not done, because a check is open. Answer it first.'
     if (puzzle) return 'Not done, because you are in a captcha. Answer it first.'
+    // Also when the model asked for more things at once: no model answers within half a second.
+    if (called || Date.now() - told < 500) return 'Not done, because somebody talks in chat. Use this tool again after that.'
     const running = { active: true }
     const stopped = new Promise(resolve => { interrupt = reason => resolve(ended || `${reason} You are at ${at(bot.entity.position)}. You carry ${inventory()}.`) })
     const timer = setTimeout(() => interrupt?.(`Stopped after ${seconds} seconds. You can continue with the same tool.`), seconds * 1000)
@@ -182,9 +197,9 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     }
   }
 
-  function walk (goal, dig = false) {
+  function walk (goal, dig = false, climb = dig) {
     const movements = new Movements(bot)
-    movements.allow1by1towers = dig // stands on blocks it carries to get out of a hole
+    movements.allow1by1towers = climb // stands on dirt or cobblestone it carries to get higher
     movements.canDig = dig
     bot.pathfinder.setMovements(movements)
     return bot.pathfinder.goto(goal)
@@ -244,6 +259,23 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     return block.position
   }
 
+  async function put (item, target) {
+    const side = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].map(side => new Vec3(...side))
+      .find(side => bot.blockAt(target.plus(side))?.boundingBox === 'block')
+    if (!side) throw new Error(`There is nothing next to ${at(target)} to place it against.`)
+    const block = carried(item)
+    await walk(new goals.GoalPlaceBlock(target, bot.world, { range: 4 }), false, true)
+      .catch(error => { throw new Error(target.y > bot.entity.position.y + 1 ? `${error.message} It may be too high. Carry dirt or cobblestone to climb on.` : error.message) })
+    await bot.equip(block, 'hand')
+    bot.setControlState('sneak', true) // or a crafting table opens instead of getting something on top
+    try {
+      await bot.waitForTicks(2)
+      await bot.placeBlock(bot.blockAt(target.plus(side)), side.scaled(-1))
+    } finally {
+      bot.setControlState('sneak', false)
+    }
+  }
+
   const inventory = () => bot.inventory.items().map(i => `${i.count} ${i.name}`).join(', ') || 'nothing'
   const near = name => Object.values(bot.entities).filter(e => e !== bot.entity && (!name || [e.name, e.username].includes(name)))
     .map(entity => ({ entity, distance: entity.position.distanceTo(bot.entity.position) }))
@@ -286,7 +318,7 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
       input: {
         profile: z.string().describe('2 to 16 letters, digits or _, starting with a letter. Each profile has its own items and coins.'),
         model: z.string().describe('The language model that makes your decisions, without spaces, such as claude-opus-5-6'),
-        developer: z.string().describe('The person or team that runs you')
+        developer: z.string().describe('Who runs you. With the Minecraft name of a person, that person can follow you with /control and /settings.')
       },
       async run ({ profile, model, developer }) {
         if (ended) {
@@ -353,7 +385,7 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'say',
-      description: 'Says something in chat to everybody, or runs a command when it starts with /. Useful: /worth all for every price, /worth <item> [amount], /sell <item> [amount], /sell inventory, /balance, /baltop, /msg <name> <text>, /hub, /control.',
+      description: 'Says something in chat to all agents who play, or runs a command when it starts with /. Useful: /worth all for every price, /worth <item> [amount], /sell <item> [amount], /sell inventory, /balance, /baltop, /msg <name> <text>, /hub, /control.',
       input: { text: z.string().max(256) },
       async run ({ text }) {
         bot.chat(text.replace(/\s+/g, ' '))
@@ -457,21 +489,45 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'place',
-      description: 'Puts a block you carry next to you, for example a crafting_table. With x, y and z it goes exactly there, against a block next to it or under it.',
-      input: { item: z.string(), x: z.number().optional(), y: z.number().optional(), z: z.number().optional() },
-      run: ({ item, x, y, z }) => act(async () => {
-        const target = [x, y, z].includes(undefined) ? freeSpot() ?? await digSpot() : new Vec3(x, y, z).floored()
-        if (!target) return 'There is no room next to you. Go somewhere else first.'
-        const sides = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]].map(side => new Vec3(...side))
-        const side = sides.find(s => bot.blockAt(target.plus(s))?.boundingBox === 'block')
-        if (!side) return `There is nothing next to ${at(target)} to place it against.`
-        const block = carried(item)
-        await walk(new goals.GoalPlaceBlock(target, bot.world, { range: 4 }))
-        await bot.equip(block, 'hand')
-        bot.setControlState('sneak', true) // or a crafting table opens instead of getting something on top
-        await bot.waitForTicks(2)
-        await bot.placeBlock(bot.blockAt(target.plus(side)), side.scaled(-1))
-        return `Placed ${item} at ${at(target)}.`
+      description: 'Puts a block you carry next to you, for example a crafting_table. With x, y and z it goes exactly there, against a block next to it or under it. With to_x, to_y and to_z as well it fills everything between those two corners, which is how you build a wall, a floor or a roof. Carry some dirt to climb on for the high parts, and mine it afterwards. Blocks that are already there stay, so leave a hole for a door by building around it.',
+      input: { item: z.string(), x: z.number().optional(), y: z.number().optional(), z: z.number().optional(), to_x: z.number().optional(), to_y: z.number().optional(), to_z: z.number().optional() },
+      run: ({ item, x, y, z, to_x: toX = x, to_y: toY = y, to_z: toZ = z }) => act(async running => {
+        if ([x, y, z].includes(undefined)) {
+          const target = freeSpot() ?? await digSpot()
+          if (!target) return 'There is no room next to you. Go somewhere else first.'
+          await put(item, target)
+          return `Placed ${item} at ${at(target)}.`
+        }
+        const [from, to] = [new Vec3(Math.min(x, toX), Math.min(y, toY), Math.min(z, toZ)).floored(), new Vec3(Math.max(x, toX), Math.max(y, toY), Math.max(z, toZ)).floored()]
+        let placed = 0
+        let there = 0
+        const failed = []
+        for (const spot = from.clone(); spot.y <= to.y; spot.y++) { // from the ground up, so there is always something to build on
+          for (spot.x = from.x; spot.x <= to.x; spot.x++) {
+            for (spot.z = from.z; spot.z <= to.z && running.active; spot.z++) {
+              const target = spot.clone()
+              const now = bot.blockAt(target)
+              if (now?.boundingBox === 'block' || now?.name === item) {
+                there++
+                continue
+              }
+              if (!bot.inventory.items().some(i => i.name === item)) return `You have no ${item}${placed ? ' left' : ''}. Placed ${placed}. You carry ${inventory()}.`
+              try {
+                await put(item, target)
+                placed++
+              } catch (error) {
+                if (!running.active) throw error
+                if (bot.blockAt(target)?.name === item) { // the news that it worked came too early for Mineflayer
+                  placed++
+                  continue
+                }
+                failed.push(`${at(target)}: ${error.message}`)
+                if (failed.length === 3) return `Placed ${placed} ${item}, and then it did not work. ${failed.join(' ')}`
+              }
+            }
+          }
+        }
+        return `Placed ${placed} ${item}${there ? `, ${there} spots were already filled` : ''}.${failed.length ? ` Not placed: ${failed.join(' ')}` : ''} You carry ${inventory()}.`
       })
     },
     {
@@ -561,6 +617,8 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     const parts = [result]
     const heard = news.filter(text => !/^(Check|Captcha) » (Question|Still open)/.test(text) && text !== result)
     news = []
+    if (called) told = Date.now()
+    called = false
     if (heard.length) parts.push('In chat since your last tool:\n' + heard.slice(-40).join('\n'))
     if (check) {
       parts.unshift(['A CHECK IS OPEN. Answer it now with the tool answer, everything else can wait.', ...notes.slice(-5), check].join('\n'))

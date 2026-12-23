@@ -36,7 +36,7 @@ const WHY = z.string().describe('One short sentence for the person who watches y
 export const offered = tools.filter(({ name }) => name !== 'join')
   .map(({ name, description, input }) => ({ name, description, input: z.object({ why: WHY, ...input }) }))
 
-export const instructions = model => `${PROMPT}\nYour profile is ${PROFILE}, your model is ${model} and your developer is ${DEVELOPER}.`
+export const instructions = model => `${PROMPT}\nYour name in the game is ${settings.username}, your profile is ${PROFILE}, your model is ${model} and your developer is ${DEVELOPER}.`
 
 /** Logs in and starts the captcha. The server can be away for hours, so this never gives up. */
 export async function enter (model) {
