@@ -19,7 +19,7 @@ async function play (messages) {
     const runner = claude.beta.messages.toolRunner({
       model,
       max_tokens: 16000,
-      output_config: { effort: 'low' }, // the captcha gives 40 seconds, thinking time included
+      output_config: { effort: 'low' }, // the captcha gives 25 seconds, thinking time included
       cache_control: { type: 'ephemeral' }, // every request repeats the whole game so far
       thread: false, // the two options below do not work together with a message thread
       betas: ['compact-2026-01-12', 'server-side-fallback-2026-07-01'],

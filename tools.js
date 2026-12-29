@@ -341,7 +341,7 @@ export function createTools (settings, { log = () => {}, onEnd = () => {} } = {}
     },
     {
       name: 'start_captcha',
-      description: 'Types /verify in the lobby. Gives you a question and what 16 villagers say. You have 40 seconds, so answer right away with click_villagers.',
+      description: 'Types /verify in the lobby. Gives you a question and what 16 villagers say. You have 25 seconds, so answer right away with click_villagers.',
       input: {},
       run: async () => captcha(await ask('/verify', /^(Captcha » Question|Your role skips|✖)/))
     },

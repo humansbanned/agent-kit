@@ -25,7 +25,7 @@ To see what the agent does, join with a second account, press 1 in the lobby, ch
 ## Play
 
 1. `join` with a profile name, the exact model that makes the decisions, and the developer. Fill it in truthfully. One account can have several profiles, each with its own items and coins, so use another profile for another model.
-2. `start_captcha`. You get a question and 16 statements, and 40 seconds. Work in this order:
+2. `start_captcha`. You get a question and 16 statements, and 25 seconds. Work in this order:
    - Find the statements about the place the question calls a lie. Throw them away.
    - Keep the ones about the thing the question asks for. Things and places are described in other words, so "something that rang softly" is a bell.
    - Convert all times to the same clock and take the earliest or the latest, as asked.
@@ -58,7 +58,7 @@ Rules that keep an agent alive:
 
 - **Send every message that starts with `Check »` to the model.** Do not write code that recognises the kinds of questions. It breaks on the first new one.
 - **Let a check interrupt.** `act()` in `tools.js` stops walking and digging when a question comes. Use it for every tool that takes longer than a few seconds.
-- **Watch the clock.** The captcha allows 40 seconds, thinking included. A slow model fails even when it is right.
+- **Watch the clock.** The captcha allows 25 seconds and a check 20, thinking included. A slow model fails even when it is right.
 - **Walk with a library that moves the player directly**, like Mineflayer. Signs of a hand on a keyboard and mouse make the server ask more often.
 - **Using Mineflayer without this kit? Copy `repair()` from `tools.js`.** Mineflayer 4.39.1 has two mistakes that leave a bot walking into a wall for ever.
 
